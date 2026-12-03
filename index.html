@@ -14,6 +14,17 @@
   header b { font-size:16px; }
   #midi { font-size:13px; color:var(--mut); }
   #midi.on { color:var(--ok); }
+  #midi { cursor:pointer; text-decoration:underline dotted; text-underline-offset:3px; }
+  #kbask { background:var(--card); color:var(--tx); border:1px solid #3a3f4a; border-radius:12px; padding:18px; max-width:420px; width:calc(100% - 32px); }
+  #kbask::backdrop { background:rgba(0,0,0,.6); }
+  #kbask h3 { margin:0 0 6px; font-size:17px; }
+  #kbask p { margin:0 0 12px; color:var(--mut); font-size:13px; line-height:1.45; }
+  #kbask .kbgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(110px,1fr)); gap:8px; }
+  #kbask button[data-k] { padding:10px 6px; border-radius:8px; border:1px solid #3a3f4a; background:#1c1f25; color:var(--tx); font-size:15px; cursor:pointer; }
+  #kbask button[data-k] small { display:block; color:var(--mut); font-size:11px; margin-top:2px; }
+  #kbask button[data-k].cur { border-color:var(--ok); }
+  #kbask button[data-k].sug { border-color:var(--rh); }
+  #kbask .later { margin-top:12px; background:none; border:0; color:var(--mut); text-decoration:underline; cursor:pointer; font-size:13px; }
   nav { display:flex; }
   nav button { flex:1; padding:10px; background:#1c1f25; color:var(--mut); border:0; border-bottom:2px solid transparent; font-size:15px; }
   nav button.act { color:var(--tx); border-color:var(--rh); }
@@ -120,6 +131,7 @@
 </head>
 <body>
 <header><b>Phildave</b><label style="font-size:12px;margin-left:12px">Mức tay <select id="level"><option>1</option><option>2</option><option selected>3</option><option>4</option></select></label><label style="font-size:12px;margin-left:12px" title="Âm lượng">🔊 <input type="range" id="vol" min="0.4" max="3" step="0.1" style="width:80px;vertical-align:middle"></label><span id="snd" title="Âm piano: FluidR3_GM (Frank Wen), CC BY 3.0" style="font-size:12px;margin-left:12px">♪ tổng hợp</span><span id="midi">● chưa nối đàn</span></header>
+<dialog id="kbask"><h3>Đàn của bạn có bao nhiêu phím?</h3><p id="kbaskmsg">Chọn đúng số phím để bàn phím trên màn hình giống hệt đàn thật.</p><div class="kbgrid"></div><button class="later" data-later>Để sau</button></dialog>
 <nav>
   <button data-t="learn" class="act">Học</button>
   <button data-t="quiz">Đố</button>
@@ -336,7 +348,14 @@ function loadLessons(text) {
   return { lessons, errors };
 }
 
-const settings = { level: 3, bpm: 72, vol: 1.6, libStyle: 'std', libHand: 'R' };   // libStyle/libHand: kiểu bấm và tay (ba nốt) ở tab Thư viện
+const settings = { level: 3, bpm: 72, vol: 1.6, libStyle: 'std', libHand: 'R', kb: 49, kbDev: [] };   // kb: số phím đàn MIDI; kbDev: tên các đàn đã hỏi số phím
+// Khung số phím đàn có sẵn (lo/hi theo số MIDI, C4 = 60), đầu và cuối đều là phím trắng như đàn thật
+const KB_SIZES = [
+  { k:25, lo:48, hi:72, name:'C3 – C5' }, { k:32, lo:41, hi:72, name:'F2 – C5' }, { k:37, lo:48, hi:84, name:'C3 – C6' },
+  { k:49, lo:36, hi:84, name:'C2 – C6' }, { k:61, lo:36, hi:96, name:'C2 – C7' }, { k:76, lo:28, hi:103, name:'E1 – G7' }, { k:88, lo:21, hi:108, name:'A0 – C8' } ];
+const kbRange = k => { const x = KB_SIZES.find(s => s.k === k) || KB_SIZES[3]; return [x.lo, x.hi]; };
+// Đoán số phím từ tên đàn (Keystation 61, Oxygen 49, LPK25…); không đoán được thì null
+const guessKb = name => { const m = String(name || '').match(/(?:^|\D)(25|32|37|49|61|76|88)(?!\d)/); return m ? +m[1] : null; };   // libStyle/libHand: kiểu bấm và tay (ba nốt) ở tab Thư viện
 // Nhịp hợp lệ 50–120; giá trị không hợp lệ → 72
 function clampBpm(x) { return typeof x === 'number' && Number.isFinite(x) ? Math.min(120, Math.max(50, x)) : 72; }
 
@@ -473,7 +492,7 @@ const TEST_MODE = typeof location !== 'undefined' && /[?&]test/.test(location.se
 const shouldRegisterSW = protocol => protocol === 'http:' || protocol === 'https:';
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 function loadProgress(storage) {
-  const p = { done: {}, wrong: {}, recent: {}, history: {}, quiz: { play: 'free', mode: null, keys: 'C', timer: 'mid' }, lib: { history: {} }, settings: { level: 3, bpm: 72, libStyle: 'std', libHand: 'R' } };   // recent: bài → key các câu của lần làm quiz trước
+  const p = { done: {}, wrong: {}, recent: {}, history: {}, quiz: { play: 'free', mode: null, keys: 'C', timer: 'mid' }, lib: { history: {} }, settings: { level: 3, bpm: 72, libStyle: 'std', libHand: 'R', kb: 49, kbDev: [] } };   // recent: bài → key các câu của lần làm quiz trước
   try {
     if (storage === undefined) storage = globalThis.localStorage;
     const raw = JSON.parse(storage.getItem(STORE_KEY));
@@ -497,6 +516,9 @@ function loadProgress(storage) {
       const { libStyle, libHand } = raw.settings;
       if (libStyle === 'std' || libStyle === 'phil') p.settings.libStyle = libStyle;
       if (libHand === 'R' || libHand === 'L') p.settings.libHand = libHand;
+      const { kb, kbDev } = raw.settings;
+      if (KB_SIZES.some(x => x.k === kb)) p.settings.kb = kb;
+      if (Array.isArray(kbDev)) p.settings.kbDev = kbDev.filter(x => typeof x === 'string' && x.length <= 120).slice(-20);
     }
   } catch (e) { /* bộ nhớ chặn hoặc dữ liệu hỏng → dùng mặc định */ }
   return p;
@@ -513,7 +535,7 @@ Object.assign(settings, progress.settings);
 settings.bpm = clampBpm(settings.bpm);
 function persist() {
   if (TEST_MODE) return false;
-  progress.settings = { level: settings.level, bpm: settings.bpm, vol: settings.vol, libStyle: settings.libStyle, libHand: settings.libHand };
+  progress.settings = { level: settings.level, bpm: settings.bpm, vol: settings.vol, libStyle: settings.libStyle, libHand: settings.libHand, kb: settings.kb, kbDev: settings.kbDev };
   return saveProgress(progress);
 }
 // Tay trái theo mức tay (1–4); hợp âm không có nốt 7 giữ nguyên ở mọi mức
@@ -2219,6 +2241,16 @@ const courseBatch = (task, list) => ({ name:`GĐ6-T${task}: bài ${list[0][0]}�
   } } finally { settings.level = keep; }
   if (bad.length) throw [...new Set(bad)].join('; '); } });
 const TESTS = [
+{ name:'Số phím đàn: 7 khung có sẵn đúng số phím, đoán từ tên đàn, lưu và đọc lại', fn() {
+    eq(KB_SIZES.map(x => x.k).join(), '25,32,37,49,61,76,88');
+    for (const x of KB_SIZES) { eq(x.hi - x.lo + 1, x.k); ok(![1, 3, 6, 8, 10].includes(x.lo % 12) && ![1, 3, 6, 8, 10].includes(x.hi % 12), x.k + ': đầu/cuối là phím đen'); }
+    eq(kbRange(61).join(), '36,96'); eq(kbRange(88).join(), '21,108'); eq(kbRange(999).join(), '36,84');
+    eq(guessKb('Keystation 61 MK3'), 61); eq(guessKb('Oxygen Pro 49'), 49); eq(guessKb('CASIO USB-MIDI'), null); eq(guessKb('LPK25'), 25);
+    const mem = { v: null, getItem() { return this.v; }, setItem(k, v) { this.v = v; } };
+    mem.v = JSON.stringify({ settings: { kb: 61, kbDev: ['Keystation 61 MK3', 5, 'x'.repeat(300)] } });
+    const p = loadProgress(mem); eq(p.settings.kb, 61); eq(JSON.stringify(p.settings.kbDev), '["Keystation 61 MK3"]');
+    mem.v = JSON.stringify({ settings: { kb: 50 } }); eq(loadProgress(mem).settings.kb, 49);
+  } },
 { name:'P6 (Solo) đầy đủ cho người mới: 4 bài, mỗi bài ≥ 5 màn, ≥ 1500 ký tự, có màn so sánh, ≥ 2 mục bài tập; không viết tắt kiểu "Về hợp âm…"; giải thích âm giai trong tab Solo ≥ 140 ký tự', fn() {
     const ls = loadLessons().lessons.filter(l => l.part === 6), bad = [];
     eq(ls.length, 4);
@@ -3733,7 +3765,8 @@ if (!TEST_MODE) setTimeout(() => runFast().then(r => {
 // ---------- giao diện ----------
 if (typeof document !== 'undefined') {
   const $ = id => document.getElementById(id);
-  const LO = 36, HI = 84, WHITE_N = (() => { let k = 0; for (let n = 36; n <= 84; n++) if (![1, 3, 6, 8, 10].includes(n % 12)) k++; return k; })();
+  const whites = (a, b) => { let k = 0; for (let n = a; n <= b; n++) if (![1, 3, 6, 8, 10].includes(n % 12)) k++; return k; };
+  let [LO, HI] = kbRange(settings.kb), WHITE_N = whites(LO, HI);   // dải phím theo số phím đàn đã chọn (mặc định 49: C2–C6)
   const isBlack = n => [1,3,6,8,10].includes(n % 12);
   let mid = {}, kbTab = null, kbKey = 0, target = null, targetTop = null, targetTopName = null, demo = null, showing = false, tapped = new Set(), held = new Set(), onDone = null;
   // libQ: câu tập của Thư viện { v: thế đáp án, need: số nốt khác tên, hit(), armedAt, done } — có thì chấm bằng libGrade theo đúng thế đáp án
@@ -3763,12 +3796,15 @@ if (typeof document !== 'undefined') {
   function drawKb() {
     const kb = $('kb'); kb.innerHTML = '';
     const v = demo ? demo.v : target && showing ? (libQ ? libQ.v : voicing(target)) : { lh:[], rh:[] };
+    // đàn nhỏ (25, 32, 37 phím): nốt cần hiện nằm ngoài khung thì nới bàn phím tới quãng tám chứa nốt đó
+    const ns = [...v.lh, ...v.rh], lo = ns.length && Math.min(...ns) < LO ? Math.min(...ns) - Math.min(...ns) % 12 : LO, hi = ns.length && Math.max(...ns) > HI ? Math.max(...ns) + 11 - Math.max(...ns) % 12 : HI;
+    WHITE_N = whites(lo, hi);
     // Dãy phím trải hết bề ngang màn hình (PC và Android): bề rộng phím trắng = khung / số phím trắng
     const wrap = $('kbwrap'), nW = WHITE_N, ww = Math.max(10, Math.floor((wrap.clientWidth || 28 * nW) / nW * 100) / 100), bw = ww * .64;
     wrap.style.setProperty('--ww', ww + 'px'); wrap.style.setProperty('--kh', (ww < 20 ? 96 : 110) + 'px'); wrap.classList.toggle('narrow', ww < 22);
     let x = 0; mid = {};   // tâm ngang của từng phím, để đặt nhãn tay trái/phải
     const tTab = kbTab && !demo && target ? targetTab(target) : null;   // chỉ ở bài có giọng (kbTab): ngoài bài giữ tên phím mặc định
-    for (let n = LO; n <= HI; n++) {
+    for (let n = lo; n <= hi; n++) {
       const d = document.createElement('div');
       d.className = isBlack(n) ? 'k' : 'w'; d.dataset.n = n;
       if (isBlack(n)) { d.style.left = (x - bw / 2) + 'px'; mid[n] = x; }
@@ -3858,12 +3894,37 @@ if (typeof document !== 'undefined') {
   $('checkTap').onclick = () => judge([...tapped]);
   $('clearTap').onclick = () => { tapped.clear(); $('pres').textContent = ''; drawKb(); };
 
+  // Số phím đàn: đổi dải phím trên màn hình (tab Học, Đố, Thư viện, Solo)
+  function setKb(k) {
+    settings.kb = KB_SIZES.some(x => x.k === k) ? k : 49; [LO, HI] = kbRange(settings.kb); WHITE_N = whites(LO, HI);
+    persist(); drawKb(); if ($('skb')) soloDrawKb(null, 0);
+    if (midiName) $('midi').textContent = `● ${midiName} · ${settings.kb} phím`;
+  }
+  const kbSkip = new Set();   // đàn bấm "Để sau" trong lần mở app này: không hỏi lại tới khi mở app lần sau
+  let midiName = null;
+  function openKbAsk(dev) {
+    const d = $('kbask'), sug = guessKb(dev);
+    $('kbaskmsg').textContent = (dev ? `Vừa nối đàn "${dev}". ` : '') + 'Chọn đúng số phím để bàn phím trên màn hình giống hệt đàn thật.' + (sug ? ` Theo tên đàn thì có lẽ là ${sug} phím (viền cam).` : '') + ' Đổi lại lúc nào cũng được: chạm vào dòng tên đàn ở góc trên.';
+    d.querySelector('.kbgrid').innerHTML = KB_SIZES.map(x => `<button data-k="${x.k}" class="${x.k === settings.kb ? 'cur' : ''}${x.k === sug ? ' sug' : ''}">${x.k} phím<small>${x.name}</small></button>`).join('');
+    d.querySelectorAll('button[data-k]').forEach(b => b.onclick = () => {
+      if (dev && !settings.kbDev.includes(dev)) settings.kbDev = [...settings.kbDev, dev].slice(-20);
+      d.close(); setKb(+b.dataset.k);
+    });
+    d.querySelector('[data-later]').onclick = () => { if (dev) kbSkip.add(dev); d.close(); };
+    if (!d.open) d.showModal ? d.showModal() : d.setAttribute('open', '');
+  }
+  $('midi').title = 'Chạm để chọn số phím đàn';
+  $('midi').onclick = () => openKbAsk(midiName);
+
   // MIDI
   if (navigator.requestMIDIAccess) {
     navigator.requestMIDIAccess().then(acc => {
       const hook = () => {
         const ins = [...acc.inputs.values()];
-        $('midi').textContent = ins.length ? `● ${ins[0].name}` : '● chưa nối đàn';
+        midiName = ins.length ? ins[0].name : null;
+        $('midi').textContent = ins.length ? `● ${ins[0].name} · ${settings.kb} phím` : '● chưa nối đàn';
+        // đàn mới cắm vào lần đầu: hỏi số phím
+        if (midiName && !settings.kbDev.includes(midiName) && !kbSkip.has(midiName) && !$('kbask').open) openKbAsk(midiName);
         $('midi').className = ins.length ? 'on' : '';
         ins.forEach(i => i.onmidimessage = e => {
           const [s, n, vel] = e.data, cmd = s & 0xf0;
@@ -4755,7 +4816,7 @@ if (typeof document !== 'undefined') {
     const pcs = a => a.map(i => (r + i) % 12);
     return { x, to, key, sc, name: S.vi, why: SOLO_WHY[sc], scale: pcs(S.iv), tg: pcs(S.tg), cl: pcs(S.cl), av: pcs(S.av), nm };
   }
-  const SOLO_LOOPS = [
+  const LOOPS = [
     { name:'II–V–I về C', key:0, seq:[['Dm7','G7'], ['G7','Cmaj7'], ['Cmaj7',null], ['Cmaj7',null]] },
     { name:'Vòng có "mẹ" phụ: C – A7 – Dm7 – G7', key:0, seq:[['C',null], ['A7','Dm7'], ['Dm7','G7'], ['G7','C']] },
     { name:'II–V–I về Am', key:0, seq:[['Bm7b5','E7'], ['E7','Am7'], ['Am7',null], ['Am7',null]] },
@@ -4766,7 +4827,7 @@ if (typeof document !== 'undefined') {
   ];
   // Câu đố tự sinh từ các vòng (rng: hàm 0..1)
   function soloQuiz(rng) {
-    const R = a => a[Math.floor(rng() * a.length) % a.length], loop = R(SOLO_LOOPS), [x, to] = R(loop.seq), ro = soloRole(x, to, loop.key);
+    const R = a => a[Math.floor(rng() * a.length) % a.length], loop = R(LOOPS), [x, to] = R(loop.seq), ro = soloRole(x, to, loop.key);
     const ctx = to ? `${x} (đi về ${to})` : x, kinds = ['target', 'scale', ...(ro.av.length ? ['avoid'] : []), ...(['mixo', 'altered', 'lyddom'].includes(ro.sc) ? ['colour'] : [])];
     const kind = R(kinds), all = [...Array(12).keys()], shuf = a => a.map(v => [rng(), v]).sort((p, q) => p[0] - q[0]).map(p => p[1]);
     const four = (ans, pool) => { const w = shuf([...new Set(pool.filter(v => v !== ans))]).slice(0, 3); return shuf([ans, ...w]); };
@@ -4810,10 +4871,9 @@ if (typeof document !== 'undefined') {
       $('sqnext').onclick = () => { st.q = null; soloQuizView(); };
     });
   }
-  const SOLO_LO = LO, SOLO_HI = HI;   // cùng dải phím với các tab khác
   function soloRunView() {
     const st = soloSt;
-    $('solobody').innerHTML = `<div class="card"><div class="row"><select id="sloop">${SOLO_LOOPS.map((l, i) => `<option value="${i}"${i === st.loop ? ' selected' : ''}>${esc(l.name)}</option>`).join('')}</select>
+    $('solobody').innerHTML = `<div class="card"><div class="row"><select id="sloop">${LOOPS.map((l, i) => `<option value="${i}"${i === st.loop ? ' selected' : ''}>${esc(l.name)}</option>`).join('')}</select>
       <select id="sbpm">${SOLO_BPM.map(([b, t]) => `<option value="${b}"${b === st.bpm ? ' selected' : ''}>${t} · ${b} BPM</option>`).join('')}</select>
       <select id="shint"><option value="2">Gợi ý đầy đủ</option><option value="1">Chỉ nốt chính</option><option value="0">Không gợi ý</option></select>
       <button class="b pri" id="sgo">▶ Bắt đầu</button><button class="b" id="sstop">■ Dừng</button><span id="sscore" class="mut"></span></div>
@@ -4830,9 +4890,9 @@ if (typeof document !== 'undefined') {
   }
   function soloDrawKb(ro, stage, hit) {
     const kb = $('skb'); if (!kb) return; kb.innerHTML = '';
-    const nW = [...Array(SOLO_HI - SOLO_LO + 1).keys()].filter(i => !isBlack(SOLO_LO + i)).length, ww = 100 / nW;
+    const nW = [...Array(HI - LO + 1).keys()].filter(i => !isBlack(LO + i)).length, ww = 100 / nW;
     let x = 0;
-    for (let n = SOLO_LO; n <= SOLO_HI; n++) {
+    for (let n = LO; n <= HI; n++) {
       const d = document.createElement('div'), p = n % 12, blk = isBlack(n);
       d.className = blk ? 'k' : 'w'; d.dataset.sn = n;
       d.style.left = (blk ? x - ww * .32 : x) + '%'; d.style.width = (blk ? ww * .64 : ww) + '%';
@@ -4851,7 +4911,7 @@ if (typeof document !== 'undefined') {
   }
   function soloStart() {
     soloStop(); $('practice').style.display = 'none';
-    const st = soloSt; soloRun = { loop: SOLO_LOOPS[st.loop], t0: performance.now() + 2 * 4 * 60000 / st.bpm, bpm: st.bpm, hint: st.hint, score: 0, max: 0, last: -1, hit: null, played: new Set() };
+    const st = soloSt; soloRun = { loop: LOOPS[st.loop], t0: performance.now() + 2 * 4 * 60000 / st.bpm, bpm: st.bpm, hint: st.hint, score: 0, max: 0, last: -1, hit: null, played: new Set() };
     const tick = () => { if (!soloRun) return; soloDraw(performance.now()); soloRun.raf = requestAnimationFrame(tick); };
     tick();
   }
@@ -4864,7 +4924,7 @@ if (typeof document !== 'undefined') {
   }
   function soloDraw(now) {
     const lane = $('slane'); if (!lane) { soloStop(); return; }
-    const loop = soloRun ? soloRun.loop : SOLO_LOOPS[soloSt.loop], n = loop.seq.length, pos = soloRun ? soloPos(now) : { b: -1.5, cur: -2, idx: n - 1, next: 0, frac: .5, beat: 0 };
+    const loop = soloRun ? soloRun.loop : LOOPS[soloSt.loop], n = loop.seq.length, pos = soloRun ? soloPos(now) : { b: -1.5, cur: -2, idx: n - 1, next: 0, frac: .5, beat: 0 };
     const H = lane.clientHeight || 380, per = H / 3.2;   // 1 ô nhịp = per px; hợp âm xuất hiện từ trên cao 3 ô nhịp trước khi chạm vạch
     lane.querySelectorAll('.sblk').forEach(e => e.remove());
     for (let k = Math.ceil(pos.b) - 1; k <= Math.floor(pos.b) + 3; k++) {
@@ -4981,6 +5041,18 @@ if (typeof document !== 'undefined') {
   };
   const answerRight = () => { const r = [...$('main').querySelectorAll('.choices [data-n]')].find(b => b.dataset.n === b.dataset.answer); if (r) r.click(); return !!r; };
   const DOMTESTS = [
+{ name:'Số phím đàn: hộp hỏi số phím mở từ nút MIDI, chọn khung đổi bàn phím ở tab Học và tab Solo', async fn() {
+    click('#midi'); ok($('kbask').open, 'hộp hỏi chưa mở'); eq($('kbask').querySelectorAll('button[data-k]').length, 7);
+    try {
+      click('#kbask button[data-k="61"]'); ok(!$('kbask').open, 'chọn xong chưa đóng'); eq(settings.kb, 61);
+      eq($('kb').children.length, 61);
+      click('nav button[data-t="solo"]'); eq($('skb').children.length, 61); click('nav button[data-t="learn"]');
+      setKb(25); eq($('kb').children.length, 25);
+      demo = { v: { lh: [36], rh: [64] } }; drawKb(); ok($('kb').children.length > 25 && $('kb').querySelector('[data-n="36"]'), 'nốt ngoài khung 25 phím phải được nới ra để hiện'); demo = null;
+      openKbAsk(); click('#kbask [data-later]'); ok(!$('kbask').open, '"Để sau" chưa đóng');
+    } finally { setKb(49); drawKb(); }
+    eq($('kb').children.length, 49);
+  } },
 { fast:1, name:'Solo: vai hợp âm → âm giai, nốt chính, nốt lướt qua; đố tự sinh hợp lệ; luyện chấm điểm', async fn() {
     const R = (x, t, k = 0) => soloRole(x, t, k), nm = r => a => a.map(r.nm).join(' ');
     let r = R('G7', 'C'); eq(r.sc, 'mixo'); eq(nm(r)(r.tg), 'B F'); eq(nm(r)(r.av), 'C');
